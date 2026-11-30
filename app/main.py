@@ -52,24 +52,47 @@ def main():
 
     client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
 
-    chat = client.chat.completions.create(
-        model=MODEL,
-        messages=[{"role": "user", "content": args.p}],
-        tools=TOOLS,
-    )
+    messages = [{ "role": "user", "content": args.p}]
 
-    if not chat.choices or len(chat.choices) == 0:
-        raise RuntimeError("no choices in response")
+    while True:
+        chat = client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            tools=TOOLS,
+        )
 
-    message = chat.choices[0].message
+        if not chat.choices or len(chat.choices) == 0:
+            raise RuntimeError("no choices in response")
 
-    if message.tool_calls:
-        call = message.tool_calls[0]
-        tool_args = json.loads(call.function.arguments)
-        result = execute_tool(call.function.name, tool_args)
-        print(result, end="")
-    else:
-        print(message.content)
+        message = chat.choices[0].message
+        messages.append(message.model_dump(exclude_none=True))
+
+        if not message.tool_calls:
+            # call = message.tool_calls[0]
+            # tool_args = json.loads(call.function.arguments)
+            # result = execute_tool(call.function.name, tool_args)
+            # print(result, end="")
+            print(message.content)
+            return
+
+        for call in message.tool_calls:
+            try:
+                tool_args = json.loads(call.function.arguments)
+                result = execute_tool(call.function.name, tool_args)
+            except Exception as e:
+                result = f"Error: {e}"
+
+            print(f"[tool] {call.function.name}", file=sys.stderr)
+
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call.id,
+                    "content": result
+                }
+            )
+
+
 
 
     # You can use print statements as follows for debugging, they'll be visible when running tests.
