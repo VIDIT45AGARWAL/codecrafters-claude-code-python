@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import sys
 
@@ -32,6 +33,14 @@ TOOLS = [
     }
 ]
 
+def read_tool(file_path):
+    with open(file_path, "r") as f:
+        return f.read()
+
+def execute_tool(name, args):
+    if name == "Read":
+        return read_tool(args["file_path"])
+    raise RuntimeError(f"Unknown tool: {name}")
 
 def main():
     p = argparse.ArgumentParser()
@@ -51,6 +60,17 @@ def main():
 
     if not chat.choices or len(chat.choices) == 0:
         raise RuntimeError("no choices in response")
+
+    message = chat.choices[0].message
+
+    if message.tool_calls:
+        call = message.tool_calls[0]
+        tool_args = json.loads(call.function.arguments)
+        result = execute_tool(call.function.name, tool_args)
+        print(result, end="")
+    else:
+        print(message.content)
+
 
     # You can use print statements as follows for debugging, they'll be visible when running tests.
     print("Logs from your program will appear here!", file=sys.stderr)
