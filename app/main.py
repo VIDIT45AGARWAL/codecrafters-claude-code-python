@@ -12,6 +12,26 @@ BASE_URL = os.getenv("OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v
 # CodeCrafters sets OPENROUTER_MODEL to anthropic/claude-haiku-4.5 when it runs your tests. Locally, you can set it to any model.
 MODEL = os.getenv("OPENROUTER_MODEL", default="anthropic/claude-haiku-4.5")
 
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "Read",
+            "description": "Read and return the contents of a file",
+            "parameters": {
+            "type": "object",
+            "properties": {
+                "file_path": {
+                "type": "string",
+                "description": "The path to the file to read"
+                }
+            },
+            "required": ["file_path"]
+            }
+        }
+    }
+]
+
 
 def main():
     p = argparse.ArgumentParser()
@@ -26,6 +46,7 @@ def main():
     chat = client.chat.completions.create(
         model=MODEL,
         messages=[{"role": "user", "content": args.p}],
+        tools=TOOLS,
     )
 
     if not chat.choices or len(chat.choices) == 0:
