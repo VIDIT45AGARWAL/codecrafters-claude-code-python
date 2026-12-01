@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import subprocess
 import sys
 
 from openai import OpenAI
@@ -51,6 +52,23 @@ TOOLS = [
                 }
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+                "name": "Bash",
+                "description": "Execute a shell command",
+                "parameters": {
+                "type": "object",
+                "required": ["command"],
+                "properties": {
+                    "command": {
+                    "type": "string",
+                    "description": "The command to execute"
+                    }
+                }
+            }
+        }
     }
 ]
 
@@ -66,11 +84,26 @@ def write_tool(file_path, content):
         f.write(content)
     return f"Wrote {len(content)} characters to {file_path}"
 
+def bash_tool(command):
+    process = subprocess.run(
+        command,
+        text=True,
+        capture_output=True,
+        timeout=120,
+    )
+
+    output = process.stdout + process.stderr
+    if process.returncode != 0:
+        output += f"\n[exit code: {process.returncode}]"
+    return output
+
 def execute_tool(name, args):
     if name == "Read":
         return read_tool(args["file_path"])
     if name == "Write":
         return write_tool(args["file_path"], args["content"])
+    if name == "Bash":
+        return bash_tool(args["command"])
     raise RuntimeError(f"Unknown tool: {name}")
 
 def main():
