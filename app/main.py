@@ -153,6 +153,12 @@ def main():
     if not API_KEY:
         raise RuntimeError("OPENROUTER_API_KEY is not set. CodeCrafters sets it when you run `codecrafters test` or `codecrafters submit`. To run your program directly, set it to your own OpenRouter key.")
 
+    lsp_client = LSPClient.from_environment()
+    tools = list(TOOLS)
+    if lsp_client is not None:
+        print("LSP client is connected", file = sys.stderr)
+        tools.append(LSP_TOOL)
+
     client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
 
     messages = [{ "role": "user", "content": args.p}]
