@@ -90,6 +90,7 @@ def bash_tool(command):
         text=True,
         capture_output=True,
         timeout=120,
+        shell=True,
     )
 
     output = process.stdout + process.stderr
