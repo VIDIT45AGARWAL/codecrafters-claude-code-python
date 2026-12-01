@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 from openai import OpenAI
+from lsp_client import LSPClient
 
 # CodeCrafters sets OPENROUTER_API_KEY and OPENROUTER_BASE_URL when it runs your tests.
 # To run your program locally, set OPENROUTER_API_KEY to your own OpenRouter key.
@@ -72,6 +73,38 @@ TOOLS = [
     }
 ]
 
+LSP_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "LSP",
+        "description": "Returns the file, line, and character where a symbol is defined.",
+        "parameters": {
+        "type": "object",
+        "properties": {
+            "operation": {
+            "type": "string",
+            "enum": ["goToDefinition"]
+            },
+            "filePath": {
+            "type": "string",
+            "description": "Absolute path, or a path relative to the agent's current working directory."
+            },
+            "line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "1-based line number of the symbol."
+            },
+            "character": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "1-based character offset in UTF-16 code units (same as character count for ASCII)."
+            }
+        },
+        "required": ["operation", "filePath", "line", "character"]
+        }
+    }
+}
+
 def read_tool(file_path):
     with open(file_path, "r") as f:
         return f.read()
@@ -98,6 +131,9 @@ def bash_tool(command):
         output += f"\n[exit code: {process.returncode}]"
     return output
 
+def lsp_tool(lsp_client, args):
+    return "LSP is not implemented yet"
+
 def execute_tool(name, args):
     if name == "Read":
         return read_tool(args["file_path"])
@@ -105,6 +141,8 @@ def execute_tool(name, args):
         return write_tool(args["file_path"], args["content"])
     if name == "Bash":
         return bash_tool(args["command"])
+    if name == "LSP" and LSPClient is not None:
+        return lsp_tool(LSPClient, args)
     raise RuntimeError(f"Unknown tool: {name}")
 
 def main():
