@@ -167,7 +167,7 @@ def main():
         chat = client.chat.completions.create(
             model=MODEL,
             messages=messages,
-            tools=TOOLS,
+            tools=tools,
         )
 
         if not chat.choices or len(chat.choices) == 0:
