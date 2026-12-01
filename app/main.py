@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from openai import OpenAI
-from lsp_client import LSPClient
+from app.lsp_client import LSPClient
 
 # CodeCrafters sets OPENROUTER_API_KEY and OPENROUTER_BASE_URL when it runs your tests.
 # To run your program locally, set OPENROUTER_API_KEY to your own OpenRouter key.
