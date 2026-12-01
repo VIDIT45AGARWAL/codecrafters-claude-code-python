@@ -134,15 +134,15 @@ def bash_tool(command):
 def lsp_tool(lsp_client, args):
     return "LSP is not implemented yet"
 
-def execute_tool(name, args):
+def execute_tool(name, args, lsp_client=None):
     if name == "Read":
         return read_tool(args["file_path"])
     if name == "Write":
         return write_tool(args["file_path"], args["content"])
     if name == "Bash":
         return bash_tool(args["command"])
-    if name == "LSP" and LSPClient is not None:
-        return lsp_tool(LSPClient, args)
+    if name == "LSP" and lsp_client is not None:
+        return lsp_tool(lsp_client, args)
     raise RuntimeError(f"Unknown tool: {name}")
 
 def main():
@@ -183,7 +183,7 @@ def main():
         for call in message.tool_calls:
             try:
                 tool_args = json.loads(call.function.arguments)
-                result = execute_tool(call.function.name, tool_args)
+                result = execute_tool(call.function.name, tool_args, lsp_client)
             except Exception as e:
                 result = f"Error: {e}"
 
