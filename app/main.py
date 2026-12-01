@@ -30,6 +30,27 @@ TOOLS = [
             "required": ["file_path"]
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "Write",
+            "description": "Write content to a file",
+            "parameters": {
+                "type": "object",
+                "required": ["file_path", "content"],
+                "properties": {
+                    "file_path": {
+                    "type": "string",
+                    "description": "The path of the file to write to"
+                    },
+                    "content": {
+                    "type": "string",
+                    "description": "The content to write to the file"
+                    }
+                }
+            }
+        }
     }
 ]
 
@@ -37,9 +58,19 @@ def read_tool(file_path):
     with open(file_path, "r") as f:
         return f.read()
 
+def write_tool(file_path, content):
+    parent = os.path.dirname(file_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(file_path, "w") as f:
+        f.write(content)
+    return f"Wrote {len(content)} characters to {file_path}"
+
 def execute_tool(name, args):
     if name == "Read":
         return read_tool(args["file_path"])
+    if name == "Write":
+        return write_tool(args["file_path"], args["content"])
     raise RuntimeError(f"Unknown tool: {name}")
 
 def main():
@@ -68,10 +99,6 @@ def main():
         messages.append(message.model_dump(exclude_none=True))
 
         if not message.tool_calls:
-            # call = message.tool_calls[0]
-            # tool_args = json.loads(call.function.arguments)
-            # result = execute_tool(call.function.name, tool_args)
-            # print(result, end="")
             print(message.content)
             return
 
