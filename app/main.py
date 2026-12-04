@@ -17,7 +17,7 @@ BASE_URL = os.getenv("OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v
 # CodeCrafters sets OPENROUTER_MODEL to anthropic/claude-haiku-4.5 when it runs your tests. Locally, you can set it to any model.
 MODEL = os.getenv("OPENROUTER_MODEL", default="anthropic/claude-haiku-4.5")
 
-OPENED_DOCUMENTS = set()
+DOCUMENT_VERSIONS = {}
 
 TOOLS = [
     {
@@ -135,38 +135,58 @@ def bash_tool(command):
         output += f"\n[exit code: {process.returncode}]"
     return output
 
-def open_document(lsp_client, abs_path, uri):
-    if uri in OPENED_DOCUMENTS:
+
+def language_id_for(lsp_client, abs_path):
+    ext = os.path.splitext(abs_path)[1]
+    return lsp_client.extensiion_to_language.get(ext)
+
+def sync_document(lsp_client, abs_path):
+    language_id = language_id_for(lsp_client, abs_path)
+    if language_id is None:
         return
 
-    ext = os.path.splitext(abs_path)[1]
-    language_id = lsp_client.extension_to_language[ext]
-
-    with open(abs_path, "r", encoding="utf-8") as f:
+    uri = Path(abs_path).as_uri()
+    with open(abs_path, "r", encoding = "utf-8") as f:
         text = f.read()
 
-    lsp_client.notify(
-        "textDocument/didOpen",
-        {
-            "textDocument": {
-                "uri": uri,
-                "languageId": language_id,
-                "version": 1,
-                "text": text,
+    if uri in DOCUMENT_VERSIONS:
+        version = DOCUMENT_VERSIONS[uri] + 1
+        lsp_client.notify(
+            "textDocument/didChange",
+            {
+                "textDocument": {"uri": uri, "version": version},
+                "contentChanges": [{"text": text}]
             }
-        },
-    )
+        )
+    else:
+        version = 1
+        lsp_client.notify(
+            "textDocument/didOpen",
+            {
+                "textDocument": {
+                    "uri": uri,
+                    "languageId": language_id,
+                    "version": version,
+                    "text": text,
+                }
+            }
+        )
 
-    OPENED_DOCUMENTS.add(uri)
+    DOCUMENT_VERSIONS[uri] = version
 
 def uri_to_relative_path(uri):
     path = unquote(urlparse(uri).path)
     return os.path.relpath(path, os.getcwd())
 
+def ensure_open(lsp_client, abs_path):
+    uri = Path(abs_path).as_uri()
+    if uri not in DOCUMENT_VERSIONS:
+        sync_document(lsp_client, abs_path)
+    return uri
+
 def prepare_lookup(lsp_client, args):
     abs_path = os.path.abspath(args["filePath"])
-    uri = Path(abs_path).as_uri()
-    open_document(lsp_client, abs_path, uri)
+    uri = ensure_open(lsp_client, abs_path)
     position = {
         "line": args["line"] - 1,
         "character": args["character"] - 1,
@@ -245,7 +265,10 @@ def execute_tool(name, args, lsp_client=None):
     if name == "Read":
         return read_tool(args["file_path"])
     if name == "Write":
-        return write_tool(args["file_path"], args["content"])
+        result = write_tool(args["file_path"], args["content"])
+        if lsp_client is not None:
+            sync_document(lsp_client, os.path.abspath(args["file_path"]))
+        return result
     if name == "Bash":
         return bash_tool(args["command"])
     if name == "LSP" and lsp_client is not None:
