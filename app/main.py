@@ -201,7 +201,7 @@ def find_references(lsp_client, args):
     result = lsp_client.request(
         "textDocument/references",
         {
-            "textDocument": {"uri", uri},
+            "textDocument": {"uri": uri},
             "position": position,
             "context": {"includeDeclaration": True},
         }
