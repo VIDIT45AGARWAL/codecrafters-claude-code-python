@@ -138,7 +138,7 @@ def bash_tool(command):
 
 def language_id_for(lsp_client, abs_path):
     ext = os.path.splitext(abs_path)[1]
-    return lsp_client.extensiion_to_language.get(ext)
+    return lsp_client.extension_to_language.get(ext)
 
 def sync_document(lsp_client, abs_path):
     language_id = language_id_for(lsp_client, abs_path)
