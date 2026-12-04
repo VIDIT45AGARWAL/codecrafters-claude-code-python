@@ -169,7 +169,7 @@ def prepare_lookup(lsp_client, args):
     open_document(lsp_client, abs_path, uri)
     position = {
         "line": args["line"] - 1,
-        "charracter": args["character"] - 1,
+        "character": args["character"] - 1,
     }
     return uri, position
 
@@ -239,40 +239,6 @@ def lsp_tool(lsp_client, args):
     if operation == "findReferences":
         return find_references(lsp_client, args)
     return f"Unsupported LSP operation: {operation}"
-
-
-    # if args.get("operation") != "goToDefinition":
-    #     return f"Unsupported LSP operation: {args.get('operation')}"
-
-    # abs_path = os.path.abspath(args["filePath"])
-    # uri = Path(abs_path).as_uri()
-
-    # open_document(lsp_client, abs_path, uri)
-
-    # result = lsp_client.request(
-    #     "textDocument/definition",
-    #     {
-    #         "textDocument": { "uri": uri },
-    #         "position": {
-    #             "line": args["line"] - 1,
-    #             "character": args["character"] - 1,
-    #         }
-    #     }
-    # )
-
-    # if isinstance(result, list):
-    #     if not result:
-    #         return "No definition found"
-    #     result = result[0]
-    # if not result:
-    #     return "No definition found"
-
-    # target_uri = result.get("uri") or result.get("targetUri")
-    # target_range = result.get("range") or result.get("targetSelectionRange")
-    # start = target_range["start"]
-
-    # rel = uri_to_relative_path(target_uri)
-    # return f"Defined in {rel}:{start['line'] + 1}:{start['character'] + 1}"
 
 
 def execute_tool(name, args, lsp_client=None):
