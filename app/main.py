@@ -87,7 +87,7 @@ LSP_TOOL = {
         "properties": {
             "operation": {
             "type": "string",
-            "enum": ["goToDefinition"]
+            "enum": ["goToDefinition", "findReferences"]
             },
             "filePath": {
             "type": "string",
@@ -163,24 +163,22 @@ def uri_to_relative_path(uri):
     path = unquote(urlparse(uri).path)
     return os.path.relpath(path, os.getcwd())
 
-def lsp_tool(lsp_client, args):
-    if args.get("operation") != "goToDefinition":
-        return f"Unsupported LSP operation: {args.get('operation')}"
-
+def prepare_lookup(lsp_client, args):
     abs_path = os.path.abspath(args["filePath"])
     uri = Path(abs_path).as_uri()
-
     open_document(lsp_client, abs_path, uri)
+    position = {
+        "line": args["line"] - 1,
+        "charracter": args["character"] - 1,
+    }
+    return uri, position
+
+def go_to_definition(lsp_client, args):
+    uri, position = prepare_lookup(lsp_client, args)
 
     result = lsp_client.request(
         "textDocument/definition",
-        {
-            "textDocument": { "uri": uri },
-            "position": {
-                "line": args["line"] - 1,
-                "character": args["character"] - 1,
-            }
-        }
+        {"textDocument": {"uri": uri}, "position": position},
     )
 
     if isinstance(result, list):
@@ -196,6 +194,85 @@ def lsp_tool(lsp_client, args):
 
     rel = uri_to_relative_path(target_uri)
     return f"Defined in {rel}:{start['line'] + 1}:{start['character'] + 1}"
+
+def find_references(lsp_client, args):
+    uri, position = prepare_lookup(lsp_client, args)
+
+    result = lsp_client.request(
+        "textDocument/references",
+        {
+            "textDocument": {"uri", uri},
+            "position": position,
+            "context": {"includeDeclaration": True},
+        }
+    )
+
+    if not result:
+        return "No references found"
+
+    by_file = {}
+    for loc in result:
+        rel = uri_to_relative_path(loc["uri"])
+        start = loc["range"]["start"]
+        by_file.setdefault(rel, []).append(
+            (start["line"] + 1, start["character"] + 1)
+        )
+
+    total = sum(len(v) for v in by_file.values())
+    file_word = "file" if len(by_file) == 1 else "files"
+    ref_word = "reference" if total == 1 else "references"
+
+    lines = [f"Found {total} {ref_word} across {len(by_file)} {file_word}:"]
+    for rel, positions in by_file.items():
+        lines.append("")
+        lines.append(f"{rel}:")
+        for line_no, char_no in positions:
+            lines.append(f"Line {line_no}:{char_no}")
+
+    return "\n".join(lines)
+
+
+def lsp_tool(lsp_client, args):
+    operation = args.get("operation")
+    if operation == "goToDefinition":
+        return go_to_definition(lsp_client, args)
+    if operation == "findReferences":
+        return find_references(lsp_client, args)
+    return f"Unsupported LSP operation: {operation}"
+
+
+    # if args.get("operation") != "goToDefinition":
+    #     return f"Unsupported LSP operation: {args.get('operation')}"
+
+    # abs_path = os.path.abspath(args["filePath"])
+    # uri = Path(abs_path).as_uri()
+
+    # open_document(lsp_client, abs_path, uri)
+
+    # result = lsp_client.request(
+    #     "textDocument/definition",
+    #     {
+    #         "textDocument": { "uri": uri },
+    #         "position": {
+    #             "line": args["line"] - 1,
+    #             "character": args["character"] - 1,
+    #         }
+    #     }
+    # )
+
+    # if isinstance(result, list):
+    #     if not result:
+    #         return "No definition found"
+    #     result = result[0]
+    # if not result:
+    #     return "No definition found"
+
+    # target_uri = result.get("uri") or result.get("targetUri")
+    # target_range = result.get("range") or result.get("targetSelectionRange")
+    # start = target_range["start"]
+
+    # rel = uri_to_relative_path(target_uri)
+    # return f"Defined in {rel}:{start['line'] + 1}:{start['character'] + 1}"
 
 
 def execute_tool(name, args, lsp_client=None):
