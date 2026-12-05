@@ -297,14 +297,14 @@ def collect_new_diagnostics(lsp_client):
     if not new_by_file:
         return ""
 
-    lines = ["The following new diagnostic issues were detected. "
+    lines = ["<new-diagnostics>The following new diagnostic issues were detected. "
              "Use them as feedback to repair your edits:"]
     for rel, items in new_by_file.items():
         lines.append("")
         lines.append(f"{rel}:")
         for line_no, char_no, message in items:
             lines.append(f"[Line {line_no}:{char_no}] {message}")
-    lines.append("new diagnostics")
+    lines.append("</new-diagnostics>")
     return "\n".join(lines)
 
 
