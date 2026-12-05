@@ -478,8 +478,8 @@ def main():
     else:
         messages.append({"role": "user", "content": args.p})
 
-    user_prompt = resolve_skill_invocation(args.p, skills) or args.p
-    messages.append({"role": "user", "content": user_prompt})
+    # user_prompt = resolve_skill_invocation(args.p, skills) or args.p
+    # messages.append({"role": "user", "content": user_prompt})
 
     while True:
         chat = client.chat.completions.create(
