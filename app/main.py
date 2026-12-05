@@ -19,6 +19,10 @@ MODEL = os.getenv("OPENROUTER_MODEL", default="anthropic/claude-haiku-4.5")
 
 DOCUMENT_VERSIONS = {}
 
+LSP_CURSOR = 0
+
+SHOWN_DIAGNOSTICS = {}
+
 TOOLS = [
     {
         "type": "function",
@@ -251,6 +255,58 @@ def find_references(lsp_client, args):
 
     return "\n".join(lines)
 
+def diagnostic_key(diag):
+    start = diag["range"]["start"]
+    return (start["line"], start["character"], diag.get("message", ""))
+
+def collect_new_diagnostics(lsp_client):
+    global LSP_CURSOR
+
+    response = lsp_client.notifications(after=LSP_CURSOR, timeout_ms=0)
+    LSP_CURSOR = response["cursor"]
+
+    latest = {}
+    for note in response.get("notifications", []):
+        if note.get("method") != "textDocument/publishDiagnostics":
+            continue
+        params = note["params"]
+        uri = params["uri"]
+        version = params.get("version")
+
+        if version is not None and DOCUMENT_VERSIONS.get(uri) != version:
+            continue
+        latest[uri] = params.get("diagnostics") or []
+
+    new_by_file = {}
+    for uri, diags in latest.items():
+        previous = SHOWN_DIAGNOSTICS.get(uri, set())
+        seen_now = set()
+        new_items = []
+        for diag in diags:
+            key = diagnostic_key(diag)
+            if key in seen_now:
+                continue
+            seen_now.add(key)
+            if key not in previous:
+                new_items.append((key[0] + 1, key[1] + 1, key[2]))
+
+        SHOWN_DIAGNOSTICS[uri] = seen_now
+        if new_items:
+            new_by_file[uri_to_relative_path(uri)] = new_items
+
+    if not new_by_file:
+        return ""
+
+    lines = ["The following new diagnostic issues were detected. "
+             "Use them as feedback to repair your edits:"]
+    for rel, items in new_by_file.items():
+        lines.append("")
+        lines.append(f"{rel}:")
+        for line_no, char_no, message in items:
+            lines.append(f"[Line {line_no}:{char_no}] {message}")
+    lines.append("new diagnostics")
+    return "\n".join(lines)
+
 
 def lsp_tool(lsp_client, args):
     operation = args.get("operation")
@@ -327,7 +383,10 @@ def main():
                 }
             )
 
-
+        if lsp_client is not None:
+            feedback = collect_new_diagnostics(lsp_client)
+            if feedback and messages[-1]["role"] == "tool":
+                messages[-1]["content"] += "\n\n" + feedback
 
 
     # You can use print statements as follows for debugging, they'll be visible when running tests.
