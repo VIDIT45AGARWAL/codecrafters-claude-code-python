@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import yaml
 
 from openai import OpenAI
 from app.lsp_client import LSPClient
@@ -22,6 +23,8 @@ DOCUMENT_VERSIONS = {}
 LSP_CURSOR = 0
 
 SHOWN_DIAGNOSTICS = {}
+
+SKILLS_DIR = Path(".claude") / "skills"
 
 TOOLS = [
     {
@@ -316,6 +319,75 @@ def lsp_tool(lsp_client, args):
         return find_references(lsp_client, args)
     return f"Unsupported LSP operation: {operation}"
 
+def split_frontmatter(text):
+    text = text.lstrip("\ufeff")
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None, text
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            return "\n".join(lines[1:i]), "\n".join(lines[i + 1:])
+    return None, text
+
+
+def simple_yaml(fm_text):
+    data, key, buf = {}, None, []
+
+    def flush():
+        if key is not None:
+            data[key] = " ".join(s.strip() for s in buf if s.strip())
+
+    for line in fm_text.splitlines():
+        if line[:1] in (" ", "\t") and key is not None:
+            buf.append(line)
+            continue
+        if ":" in line:
+            flush()
+            k, _, v = line.partition(":")
+            key, buf = k.strip(), []
+            v = v.strip()
+            if v in (">", "|", ">-", "|-"):
+                continue
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            buf.append(v)
+    flush()
+    return data
+
+
+def parse_frontmatter(fm_text):
+    if yaml is not None:
+        data = yaml.safe_load(fm_text)
+        return data if isinstance(data, dict) else {}
+    return simple_yaml(fm_text)
+
+
+def discover_skills(base=SKILLS_DIR):
+    skills = []
+    if not base.is_dir():
+        return skills
+    for folder in sorted(base.iterdir()):
+        skill_file = folder / "SKILL.md"
+        if not folder.is_dir() or not skill_file.is_file():
+            continue
+        try:
+            fm_text, _body = split_frontmatter(skill_file.read_text(encoding="utf-8"))
+            meta = parse_frontmatter(fm_text) if fm_text else {}
+        except Exception:
+            continue
+        skills.append({
+            "name": folder.name,
+            "description": str(meta.get("description", "")).strip(),
+        })
+    return skills
+
+
+def build_skills_prompt(skills):
+    lines = ["You have access to the following skills:", ""]
+    for s in skills:
+        lines.append(f"- {s['name']}: {s['description']}")
+    return "\n".join(lines)
+
 
 def execute_tool(name, args, lsp_client=None):
     if name == "Read":
@@ -347,7 +419,11 @@ def main():
 
     client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
 
-    messages = [{ "role": "user", "content": args.p}]
+    messages = []
+    skills = discover_skills()
+    if skills:
+        messages.append({"role": "system", "content": build_skills_prompt(skills)})
+    messages.append({"role": "user", "content": args.p})
 
     while True:
         chat = client.chat.completions.create(
