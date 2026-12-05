@@ -119,6 +119,24 @@ LSP_TOOL = {
     }
 }
 
+SKILL_TOOL = {
+    {
+        "type": "function",
+        "function": {
+        "name": "Skill",
+        "description": "Load a skill's instructions into the conversation",
+        "parameters": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": { "type": "string", "description": "The name of the skill to use" },
+                    "args": { "type": "string", "description": "Optional arguments for the skill" }
+                }
+            }
+        }
+    }
+}
+
 def substitute_arguments(body, raw_args):
     raw_args = raw_args.strip()
     argv = raw_args.split()
@@ -404,19 +422,15 @@ def build_skills_prompt(skills):
     lines = ["You have access to the following skills:", ""]
     for s in skills:
         lines.append(f"- {s['name']}: {s['description']}")
+    lines.append("")
+    lines.append(
+        "If a skill matches the users request call the skill tool with its name\n"
+        "and follow the instructions it returns."
+    )
     return "\n".join(lines)
 
 
 def resolve_skill_invocation(prompt, skills):
-    # prompt = prompt.strip()
-    # if not prompt.startswith("/"):
-    #     return None
-    # name, _, rest = prompt[1:].partition(" ")
-    # for s in skills:
-    #     if s["name"] == name:
-    #         return substitute_arguments(s["body"], rest)
-    # return None
-
     by_name = {s["name"]: s for s in skills}
     tokens = prompt.split()
 
@@ -433,10 +447,28 @@ def resolve_skill_invocation(prompt, skills):
         return []
 
     arg_text = " ".join(tokens[i:])
-    return [substitute_arguments(s["body"], arg_text) for s in matched]
+    return [skill_message(s, arg_text) for s in matched]
 
 
-def execute_tool(name, args, lsp_client=None):
+def skill_message(skill, arg_text):
+    body = substitute_arguments(skill["body"], arg_text)
+    folder = skill["path"].parent.as_posix()  # .claude/skills/apple
+    return (
+        f"Skill: {skill['name']} (located at {folder})\n"
+        "Paths in the instructions below are relative to that folder.\n\n"
+        f"{body}"
+    )
+
+
+def skill_tool(skills, args):
+    name = args.get("name", "").lstrip("/")
+    for s in skills:
+        if s["name"] == name:
+            return skill_message(s, args.get("args", "") or "")
+        return f"Unknown skill: {name}"
+    
+
+def execute_tool(name, args, lsp_client=None, skills=None):
     if name == "Read":
         return read_tool(args["file_path"])
     if name == "Write":
@@ -446,9 +478,12 @@ def execute_tool(name, args, lsp_client=None):
         return result
     if name == "Bash":
         return bash_tool(args["command"])
+    if name == "Skill":
+        return skill_tool(skills or [], args)
     if name == "LSP" and lsp_client is not None:
         return lsp_tool(lsp_client, args)
     raise RuntimeError(f"Unknown tool: {name}")
+
 
 def main():
     p = argparse.ArgumentParser()
@@ -469,6 +504,7 @@ def main():
     messages = []
     skills = discover_skills()
     if skills:
+        tools.append(SKILL_TOOL)
         messages.append({"role": "system", "content": build_skills_prompt(skills)})
 
     bodies = resolve_skill_invocation(args.p, skills)
@@ -477,9 +513,6 @@ def main():
             messages.append({"role": "user", "content": body})
     else:
         messages.append({"role": "user", "content": args.p})
-
-    # user_prompt = resolve_skill_invocation(args.p, skills) or args.p
-    # messages.append({"role": "user", "content": user_prompt})
 
     while True:
         chat = client.chat.completions.create(
@@ -501,7 +534,7 @@ def main():
         for call in message.tool_calls:
             try:
                 tool_args = json.loads(call.function.arguments)
-                result = execute_tool(call.function.name, tool_args, lsp_client)
+                result = execute_tool(call.function.name, tool_args, lsp_client, skills)
             except Exception as e:
                 result = f"Error: {e}"
 
