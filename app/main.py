@@ -408,14 +408,32 @@ def build_skills_prompt(skills):
 
 
 def resolve_skill_invocation(prompt, skills):
-    prompt = prompt.strip()
-    if not prompt.startswith("/"):
-        return None
-    name, _, rest = prompt[1:].partition(" ")
-    for s in skills:
-        if s["name"] == name:
-            return substitute_arguments(s["body"], rest)
-    return None
+    # prompt = prompt.strip()
+    # if not prompt.startswith("/"):
+    #     return None
+    # name, _, rest = prompt[1:].partition(" ")
+    # for s in skills:
+    #     if s["name"] == name:
+    #         return substitute_arguments(s["body"], rest)
+    # return None
+
+    by_name = {s["name"]: s for s in skills}
+    tokens = prompt.split()
+
+    matched = []
+    i = 0
+    while i < len(tokens) and tokens[i].startswith("/"):
+        skill = by_name.get(tokens[i][1:])
+        if skill is None:
+            break
+        matched.append(skill)
+        i += 1
+
+    if not matched:
+        return []
+
+    arg_text = " ".join(tokens[i:])
+    return [substitute_arguments(s["body"], arg_text) for s in matched]
 
 
 def execute_tool(name, args, lsp_client=None):
@@ -452,6 +470,13 @@ def main():
     skills = discover_skills()
     if skills:
         messages.append({"role": "system", "content": build_skills_prompt(skills)})
+
+    bodies = resolve_skill_invocation(args.p, skills)
+    if bodies:
+        for body in bodies:
+            messages.append({"role": "user", "content": body})
+    else:
+        messages.append({"role": "user", "content": args.p})
 
     user_prompt = resolve_skill_invocation(args.p, skills) or args.p
     messages.append({"role": "user", "content": user_prompt})
