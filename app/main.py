@@ -378,6 +378,8 @@ def discover_skills(base=SKILLS_DIR):
         skills.append({
             "name": folder.name,
             "description": str(meta.get("description", "")).strip(),
+            "path": skill_file,
+            "body": _body.strip(),
         })
     return skills
 
@@ -387,6 +389,19 @@ def build_skills_prompt(skills):
     for s in skills:
         lines.append(f"- {s['name']}: {s['description']}")
     return "\n".join(lines)
+
+
+def resolve_skill_invocation(prompt, skills):
+    prompt = prompt.strip()
+    if not prompt.startswith("/"):
+        return None
+    name, _, rest = prompt[1:].partition(" ")
+    for s in skills:
+        if s["name"] == name:
+            body = s["body"]
+            rest = rest.strip()
+            return f"{body}\n\nARGUMENTS: {rest}" if rest else body
+    return None
 
 
 def execute_tool(name, args, lsp_client=None):
@@ -423,7 +438,9 @@ def main():
     skills = discover_skills()
     if skills:
         messages.append({"role": "system", "content": build_skills_prompt(skills)})
-    messages.append({"role": "user", "content": args.p})
+
+    user_prompt = resolve_skill_invocation(args.p, skills) or args.p
+    messages.append({"role": "user", "content": user_prompt})
 
     while True:
         chat = client.chat.completions.create(
