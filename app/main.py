@@ -27,7 +27,7 @@ SHOWN_DIAGNOSTICS = {}
 
 SKILLS_DIR = Path(".claude") / "skills"
 
-PLACEHOLDER_RE = re.compile(r"\$ARGUMENTS\[(\d+)\]|\$ARGUMENTS|$(\d+)")
+PLACEHOLDER_RE = re.compile(r"\$(?:ARGUMENTS(?:\[\d+\])?|\d+)")
 
 TOOLS = [
     {
