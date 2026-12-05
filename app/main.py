@@ -1,5 +1,6 @@
 import argparse
 import json
+import re
 import os
 import subprocess
 import sys
@@ -25,6 +26,8 @@ LSP_CURSOR = 0
 SHOWN_DIAGNOSTICS = {}
 
 SKILLS_DIR = Path(".claude") / "skills"
+
+PLACEHOLDER_RE = re.compile(r"\$ARGUMENTS\[(\d+)\]|\$ARGUMENTS|$(\d+)")
 
 TOOLS = [
     {
@@ -115,6 +118,19 @@ LSP_TOOL = {
         }
     }
 }
+
+def substitute_arguments(body, raw_args):
+    raw_args = raw_args.strip()
+    argv = raw_args.split()
+
+    def repl(m):
+        idx = m.group(1) if m.group(1) is not None else m.group(2)
+        if idx is None:
+            return raw_args
+        i = int(idx)
+        return argv[i] if i < len(argv) else ""
+
+    return PLACEHOLDER_RE.sub(repl, body)
 
 def read_tool(file_path):
     with open(file_path, "r") as f:
@@ -398,9 +414,7 @@ def resolve_skill_invocation(prompt, skills):
     name, _, rest = prompt[1:].partition(" ")
     for s in skills:
         if s["name"] == name:
-            body = s["body"]
-            rest = rest.strip()
-            return f"{body}\n\nARGUMENTS: {rest}" if rest else body
+            return substitute_arguments(s["body"], rest)
     return None
 
 
