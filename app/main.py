@@ -410,6 +410,7 @@ def discover_skills(base=SKILLS_DIR):
         skills.append({
             "name": folder.name,
             "description": str(meta.get("description", "")).strip(),
+            "context": str(meta.get("context", "")).strip(),
             "path": skill_file,
             "body": _body.strip(),
         })
@@ -438,8 +439,12 @@ def resolve_skill_invocation(prompt, skills):
         skill = by_name.get(tokens[i][1:])
         if skill is None:
             break
+        if skill.get("context") == "fork" and matched:
+            break
         matched.append(skill)
         i += 1
+        if skill.get("context") == "fork":
+            break
 
     if not matched:
         return []
@@ -458,16 +463,61 @@ def skill_message(skill, arg_text):
     )
 
 
-def skill_tool(skills, args):
+def run_agent(client, messages, tools, lsp_client=None, skills=None):
+    while True:
+        chat = client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            tools=tools
+        )
+
+        if not chat.choices:
+            raise RuntimeError("no choices in response")
+
+        message = chat.choices[0].message
+        messages.append(message.model_dump(exclude_none=True))
+
+        if not message.tool_calls:
+            return message.content or ""
+
+        for call in message.tool_calls:
+            try:
+                tool_args = json.loads(call.function.arguments)
+                result = execute_tool(
+                    call.function.name, tool_args, lsp_client, skills, client, tools
+                )
+            except Exception as e:
+                result = f"Error: {e}"
+
+            print(f"[tool] {call.function.name}", file=sys.stderr)
+            messages.append(
+                {"role": "tool", "tool_call_id": call.id, "content": result}
+            )
+
+        if lsp_client is not None:
+            feedback = collect_new_diagnostics(lsp_client)
+            if feedback and messages[-1]["role"] == "tool":
+                messages[-1]["content"] += "\n\n" + feedback
+
+
+def skill_tool(skills, args, client, tools, lsp_client):
     name = args.get("name", "").lstrip("/")
     for s in skills:
-        if s["name"] == name:
-            return skill_message(s, args.get("args", "") or "")
-        return f"Unknown skill: {name}"
+        if s["name"] != name:
+            continue
+        message = skill_message(s, args.get("args", "") or "")
+        if s.get("context") != "fork":
+            return message
+
+        sub_tools = [t for t in tools if t["function"]["name"] != "Skill"]
+        sub_messages = [{"role": "user", "content": message}]
+        answer = run_agent(client, sub_messages, sub_tools, lsp_client, skills)
+        return f"Skill {name} ran in a separate context and returned: {answer}"
+    return f"Unknown skill: {name}"
     
 
-def execute_tool(name, args, lsp_client=None, skills=None):
-    print(f"[debug] {name} {args}", file=sys.stderr)
+def execute_tool(name, args, lsp_client=None, skills=None, client=None, tools=None):
+    # print(f"[debug] {name} {args}", file=sys.stderr)
     if name == "Read":
         return read_tool(args["file_path"])
     if name == "Write":
@@ -478,7 +528,7 @@ def execute_tool(name, args, lsp_client=None, skills=None):
     if name == "Bash":
         return bash_tool(args["command"])
     if name == "Skill":
-        return skill_tool(skills or [], args)
+        return skill_tool(skills or [], args, client, tools or [], lsp_client)
     if name == "LSP" and lsp_client is not None:
         return lsp_tool(lsp_client, args)
     raise RuntimeError(f"Unknown tool: {name}")
@@ -513,44 +563,7 @@ def main():
     else:
         messages.append({"role": "user", "content": args.p})
 
-    while True:
-        chat = client.chat.completions.create(
-            model=MODEL,
-            messages=messages,
-            tools=tools,
-        )
-
-        if not chat.choices or len(chat.choices) == 0:
-            raise RuntimeError("no choices in response")
-
-        message = chat.choices[0].message
-        messages.append(message.model_dump(exclude_none=True))
-
-        if not message.tool_calls:
-            print(message.content)
-            return
-
-        for call in message.tool_calls:
-            try:
-                tool_args = json.loads(call.function.arguments)
-                result = execute_tool(call.function.name, tool_args, lsp_client, skills)
-            except Exception as e:
-                result = f"Error: {e}"
-
-            print(f"[tool] {call.function.name}", file=sys.stderr)
-
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": call.id,
-                    "content": result
-                }
-            )
-
-        if lsp_client is not None:
-            feedback = collect_new_diagnostics(lsp_client)
-            if feedback and messages[-1]["role"] == "tool":
-                messages[-1]["content"] += "\n\n" + feedback
+    print(run_agent(client, messages, tools, lsp_client, skills))
 
 
     # You can use print statements as follows for debugging, they'll be visible when running tests.
