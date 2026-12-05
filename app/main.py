@@ -467,6 +467,7 @@ def skill_tool(skills, args):
     
 
 def execute_tool(name, args, lsp_client=None, skills=None):
+    print(f"[debug] {name} {args}", file=sys.stderr)
     if name == "Read":
         return read_tool(args["file_path"])
     if name == "Write":
